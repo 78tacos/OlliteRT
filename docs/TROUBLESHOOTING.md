@@ -54,7 +54,7 @@ A server control endpoint (`/v1/server/reload`, `/v1/server/thinking`, `/v1/serv
 An unexpected error occurred while generating a response. Common causes:
 - **Context window exceeded** — the conversation is too long for the model. Prompt compaction can be enabled in Settings → Context Management to handle this automatically, but it may reduce response quality by dropping older context. See the [FAQ](FAQ.md#what-is-prompt-compaction) for details
 - **Model crash** — the LiteRT runtime encountered an error. Try reloading the model
-- Check the Logs screen for the full error message. If the issue persists, [open a bug report](https://github.com/NightMean/OlliteRT/issues/new?template=01_bug_report.yml) — the template includes instructions for exporting logs
+- Check the Logs screen for the full error message. If the issue persists, [open a bug report](https://github.com/78tacos/OlliteRT/issues/new?template=01_bug_report.yml) — the template includes instructions for exporting logs
 
 ## Performance
 

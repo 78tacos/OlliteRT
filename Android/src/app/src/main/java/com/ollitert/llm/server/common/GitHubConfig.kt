@@ -22,7 +22,7 @@ package com.ollitert.llm.server.common
  * rename or transfer only requires updating these two values.
  */
 object GitHubConfig {
-  const val OWNER = "NightMean"
+  const val OWNER = "78tacos"
   const val REPO = "OlliteRT"
 
   /** Repository homepage (e.g. for "Learn More" links). */
@@ -41,7 +41,7 @@ object GitHubConfig {
   const val PRIVACY_POLICY_URL = "$REPO_URL/blob/main/docs/PRIVACY_POLICY.md"
 
   // ---------------------------------------------------------------------------
-  // Donation
+  // Upstream Creator Support (NightMean)
   // ---------------------------------------------------------------------------
 
   const val DONATE_GITHUB_SPONSORS = "https://github.com/sponsors/NightMean"

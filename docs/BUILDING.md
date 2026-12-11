@@ -17,9 +17,9 @@
 ## Prerequisites
 
 - **Android Studio** (latest stable) or the Android SDK command-line tools
-- **JDK 25** — use it for the JVM unit tests because LiteRT-LM 0.20.0 contains Java 25 bytecode. OlliteRT app code targets Java 11.
-- **Android SDK** — API level 36 (`compileSdk 36`), target SDK 35
-- **Gradle** 9.4.1 (bundled via wrapper)
+- **JDK 25** — required for building and running JVM unit tests because LiteRT-LM 0.20.1 contains Java 25 bytecode. OlliteRT app code targets Java 11.
+- **Android SDK** — API level 37.2 (`compileSdk 37.2`), target SDK 35
+- **Gradle** 9.9.4 (bundled via wrapper)
 - **Git** — required at build time to embed the commit hash in `BuildConfig.GIT_HASH` and for auto-versioning (`APP_VERSION_CODE=auto`)
 - **LiteRT LM SDK** — bundled via Gradle dependency (see [SDK Compatibility](SDK_COMPATIBILITY.md) for version mapping)
 - **Minimum SDK** — Android 12 (API 31)
