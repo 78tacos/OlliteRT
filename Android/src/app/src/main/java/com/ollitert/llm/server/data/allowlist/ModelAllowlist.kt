@@ -259,7 +259,9 @@ data class AllowedModel(
       updatableModelFiles = updatableModelFiles ?: listOf(),
       updateInfo = updateInfo ?: "",
       latestModelFile = ModelFile(fileName = downloadedFileName, commitHash = version),
-      localModelFilePathOverride = localModelFilePathOverride ?: "",
+      // Never accept arbitrary filesystem paths from remote allowlist JSON; local import
+      // overrides are resolved safely inside importsDir by ModelFactory.buildAllowedModel.
+      localModelFilePathOverride = "",
       isLlm = true,
       runtimeType = runtimeType ?: RuntimeType.LITERT_LM,
       sourceRepository = repositoryName,

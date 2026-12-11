@@ -90,3 +90,42 @@ internal fun openHuggingFaceDownloadConnection(
     connection.disconnect()
   }
 }
+
+/**
+ * Opens a download connection for custom model source URLs with bounded redirects,
+ * HTTP/HTTPS-only scheme enforcement, no embedded credentials, and no HTTPS→HTTP downgrade.
+ */
+internal fun openCustomDownloadConnection(
+  url: URL,
+  offset: Long,
+  open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+): HttpURLConnection {
+  if ((!url.protocol.equals("https", true) && !url.protocol.equals("http", true)) || url.userInfo != null) {
+    throw IOException("Unsupported custom download URL")
+  }
+  var current = url
+  var redirects = 0
+  while (true) {
+    val connection = open(current)
+    try {
+      connection.configureDownloadRequest(offset)
+      connection.instanceFollowRedirects = false
+      val status = connection.responseCode
+      if (status !in 300..399) return connection
+      if (++redirects > 5) throw IOException("Too many download redirects")
+      val location = connection.getHeaderField("Location")
+        ?: throw IOException("Download redirect has no location")
+      val next = URL(current, location)
+      val nextProtocol = next.protocol.lowercase()
+      val isDowngrade = current.protocol.equals("https", true) && nextProtocol != "https"
+      if ((nextProtocol != "https" && nextProtocol != "http") || isDowngrade || next.userInfo != null) {
+        throw IOException("Unsafe download redirect")
+      }
+      current = next
+    } catch (e: Exception) {
+      connection.disconnect()
+      throw e
+    }
+    connection.disconnect()
+  }
+}

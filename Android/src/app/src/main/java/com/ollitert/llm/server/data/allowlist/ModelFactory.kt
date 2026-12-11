@@ -50,6 +50,11 @@ object ModelFactory {
   fun buildAllowedModel(allowedModel: AllowedModel, importsDir: File): Model {
     val base = allowedModel.toModel(appVersion = SemVer.parse(BuildConfig.VERSION_NAME))
     val imported = File(importsDir, "${allowedModel.name}.litertlm")
+    val canonicalRoot = importsDir.canonicalFile.toPath()
+    val canonicalTarget = imported.canonicalFile.toPath()
+    if (canonicalTarget == canonicalRoot || !canonicalTarget.startsWith(canonicalRoot)) {
+      return base
+    }
     return withImportOverride(base, imported)
   }
 
