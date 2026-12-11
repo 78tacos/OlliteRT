@@ -182,6 +182,35 @@ class RepositoryManagerTest {
     assertEquals(repo.cacheFilename, repoCacheFilename("test-id"))
   }
 
+  @Test
+  fun isValidAllowedModelRejectsTraversalInCommitHashSocAndUpdatableFiles() {
+    val valid = makeAllowedModel("SafeModel").copy(
+      commitHash = "abcdef1234",
+      socToModelFiles = mapOf("sm8650" to SocModelFile("soc.litertlm", null, "123456", 10L)),
+      updatableModelFiles = listOf(com.ollitert.llm.server.data.model.ModelFile("old.litertlm", "oldhash")),
+    )
+    assertTrue(RepositoryManager.isValidAllowedModel(valid))
+
+    assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(commitHash = "../../evil")))
+    assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(commitHash = "a/b")))
+    assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(modelFile = "bad\u0000.litertlm")))
+    assertFalse(
+      RepositoryManager.isValidAllowedModel(
+        valid.copy(socToModelFiles = mapOf("sm8650" to SocModelFile("../evil.litertlm", null, "ok", 10L)))
+      )
+    )
+    assertFalse(
+      RepositoryManager.isValidAllowedModel(
+        valid.copy(socToModelFiles = mapOf("sm8650" to SocModelFile("ok.litertlm", null, "../escape", 10L)))
+      )
+    )
+    assertFalse(
+      RepositoryManager.isValidAllowedModel(
+        valid.copy(updatableModelFiles = listOf(com.ollitert.llm.server.data.model.ModelFile("old.litertlm", "../escape")))
+      )
+    )
+  }
+
   private fun makeAllowedModel(name: String, modelId: String = "test/$name"): AllowedModel =
     AllowedModel(
       name = name,

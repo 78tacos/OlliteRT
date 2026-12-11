@@ -47,15 +47,18 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.install
+import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.cors.routing.CORS
-import io.ktor.server.request.receiveText
+import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.uri
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicReference
 
 private const val TAG = "OlliteRT.Middleware"
@@ -64,6 +67,28 @@ internal val INFERENCE_PATHS = setOf(
   "/generate", "/v1/completions", "/v1/chat/completions", "/v1/responses", "/v1/audio/transcriptions",
   "/v1/messages", "/v1/messages/count_tokens",
 )
+
+private val INFERENCE_EXECUTION_PATHS = setOf(
+  "/generate", "/v1/completions", "/v1/chat/completions", "/v1/responses", "/v1/audio/transcriptions",
+  "/v1/messages",
+)
+
+private suspend fun readRequestTextBounded(call: ApplicationCall, maxBytes: Long): String {
+  val channel = call.receiveChannel()
+  val output = ByteArrayOutputStream()
+  val buffer = ByteArray(8192)
+  var total = 0L
+  while (true) {
+    val read = channel.readAvailable(buffer, 0, buffer.size)
+    if (read == -1) break
+    total += read
+    if (total > maxBytes) {
+      throw PayloadTooLargeException(maxBytes)
+    }
+    output.write(buffer, 0, read)
+  }
+  return output.toString(Charsets.UTF_8.name())
+}
 
 /**
  * Converts an [HttpResponse] sealed class into the appropriate Ktor response.
@@ -262,6 +287,9 @@ fun Application.configureCors(serviceContext: Context) {
     allowMethod(HttpMethod.Options)
     allowHeader(HttpHeaders.ContentType)
     allowHeader(HttpHeaders.Authorization)
+    allowHeader("x-api-key")
+    allowHeader("anthropic-version")
+    allowHeader("anthropic-dangerous-direct-browser-access")
     allowHeader("User-Agent")
     allowHeader("Accept")
     allowHeader("X-Requested-With")
@@ -421,51 +449,84 @@ private suspend fun withRequestLoggingBody(
   var requestBodySnapshot: String? = null
   var responseBodySnapshot: String? = null
 
-  val response: HttpResponse = try {
-    val contentLength = call.request.headers["Content-Length"]?.toLongOrNull()
-    if (contentLength == null) {
-      // Chunked transfer-encoding (or a missing length) cannot be bounded before
-      // receiveText() materializes the whole body as a String — on a low-RAM
-      // device that is an OOM/model-eviction DoS. Fail loud instead.
-      val noLengthResponse = httpJsonError(
-        413,
-        "Request must declare Content-Length. Chunked transfer-encoding is not supported by this server.",
-      )
-      requestBodySnapshot = "[No Content-Length declared]"
-      finalizeLogEntry(logId, startMs, noLengthResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
-      call.response.headers.append("x-request-id", logId)
-      call.respondHttpResponse(noLengthResponse)
-      return
+  fun protocolError(
+    statusCode: Int,
+    anthropicType: String,
+    message: String,
+    suggestion: String? = null,
+    retryAfter: Boolean = false,
+  ): HttpResponse.Json = if (anthropicRequest) {
+    val resp = httpAnthropicError(statusCode, anthropicType, message)
+    if (retryAfter) resp.copy(extraHeaders = resp.extraHeaders + ("Retry-After" to "5")) else resp
+  } else {
+    when {
+      retryAfter -> httpServiceUnavailable(message)
+      statusCode == 413 -> httpPayloadTooLarge(message)
+      statusCode == 500 -> httpInternalError(message, suggestion)
+      else -> httpJsonError(statusCode, message, suggestion)
     }
-    if (contentLength > MAX_FILE_SIZE_BYTES) {
-      val tooLargeResponse = httpPayloadTooLarge("Request body too large (${contentLength / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB.")
-      requestBodySnapshot = "[Content-Length exceeded: $contentLength]"
-      finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
-      call.response.headers.append("x-request-id", logId)
-      call.respondHttpResponse(tooLargeResponse)
-      return
+  }
+
+  val response: HttpResponse = try {
+    val rawContentLength = call.request.headers["Content-Length"]
+    if (rawContentLength != null) {
+      val contentLength = rawContentLength.trim().toLongOrNull()
+      if (contentLength == null || contentLength < 0L) {
+        val invalidLengthResponse = protocolError(400, "invalid_request_error", "Invalid Content-Length header.")
+        requestBodySnapshot = "[Invalid Content-Length: $rawContentLength]"
+        finalizeLogEntry(logId, startMs, invalidLengthResponse, requestBodySnapshot, invalidLengthResponse.body, defaultModel?.name)
+        call.response.headers.append("x-request-id", logId)
+        call.respondHttpResponse(invalidLengthResponse)
+        return
+      }
+      if (contentLength > MAX_FILE_SIZE_BYTES) {
+        val tooLargeResponse = protocolError(
+          413,
+          "request_too_large",
+          "Request body too large (${contentLength / 1_000_000}MB). Maximum: ${MAX_FILE_SIZE_BYTES / 1_000_000}MB.",
+        )
+        requestBodySnapshot = "[Content-Length exceeded: $contentLength]"
+        finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, tooLargeResponse.body, defaultModel?.name)
+        call.response.headers.append("x-request-id", logId)
+        call.respondHttpResponse(tooLargeResponse)
+        return
+      }
     }
 
     val body = try {
-      withTimeoutOrNull(REQUEST_BODY_READ_TIMEOUT_MS) { withContext(Dispatchers.IO) { call.receiveText() } }
+      withTimeoutOrNull(REQUEST_BODY_READ_TIMEOUT_MS) {
+        withContext(Dispatchers.IO) { readRequestTextBounded(call, MAX_FILE_SIZE_BYTES) }
+      }
         ?: run {
           val message = "Request body took too long to receive"
-          val response = if (anthropicRequest) httpAnthropicError(408, "invalid_request_error", message)
-            else httpJsonError(408, message)
-          finalizeLogEntry(logId, startMs, response, "[Request body read timed out]", response.body, defaultModel?.name)
+          val timeoutResponse = protocolError(408, "invalid_request_error", message)
+          finalizeLogEntry(logId, startMs, timeoutResponse, "[Request body read timed out]", timeoutResponse.body, defaultModel?.name)
           call.response.headers.append("x-request-id", logId)
-          call.respondHttpResponse(response)
+          call.respondHttpResponse(timeoutResponse)
           return
         }
+    } catch (_: PayloadTooLargeException) {
+      val tooLargeResponse = protocolError(
+        413,
+        "request_too_large",
+        "Request body exceeds the ${MAX_FILE_SIZE_BYTES / 1_000_000}MB limit.",
+      )
+      requestBodySnapshot = "[Request body exceeded ${MAX_FILE_SIZE_BYTES} bytes]"
+      finalizeLogEntry(logId, startMs, tooLargeResponse, requestBodySnapshot, tooLargeResponse.body, defaultModel?.name)
+      call.response.headers.append("x-request-id", logId)
+      call.respondHttpResponse(tooLargeResponse)
+      return
     } catch (_: OutOfMemoryError) {
       System.gc()
-      Log.w(TAG, "receiveText() OOM — returning HTTP 413 to client")
+      Log.w(TAG, "readRequestTextBounded() OOM — returning HTTP 413 to client")
       ServerMetrics.incrementErrorCount(ErrorCategory.NETWORK)
-      val oomResponse = httpPayloadTooLarge(
+      val oomResponse = protocolError(
+        413,
+        "request_too_large",
         "Request body too large — server ran out of memory parsing the request",
       )
       requestBodySnapshot = "[OOM during body read]"
-      finalizeLogEntry(logId, startMs, oomResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
+      finalizeLogEntry(logId, startMs, oomResponse, requestBodySnapshot, oomResponse.body, defaultModel?.name)
       call.response.headers.append("x-request-id", logId)
       call.respondHttpResponse(oomResponse)
       return
@@ -483,20 +544,28 @@ private suspend fun withRequestLoggingBody(
     val captureResponse = { resp: String -> responseBodySnapshot = resp }
 
     if (prefs.rejectWhenBusy && ServerMetrics.isInferring.value) {
-      val busyResponse = httpServiceUnavailable(
+      val busyResponse = protocolError(
+        503,
+        "overloaded_error",
         "Server is busy processing another request. Disable \"Reject Requests When Busy\" in settings to queue instead.",
+        retryAfter = true,
       )
       // Apply the same image-compaction as captureBody — the raw body can hold
       // multi-MB base64 payloads that must not sit in the log ring verbatim.
       requestBodySnapshot = if (prefs.compactImageData) BridgeUtils.compactBase64DataUris(body) else body
-      finalizeLogEntry(logId, startMs, busyResponse, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
+      finalizeLogEntry(logId, startMs, busyResponse, requestBodySnapshot, busyResponse.body, defaultModel?.name)
       call.response.headers.append("x-request-id", logId)
       call.respondHttpResponse(busyResponse)
       return
     }
 
     if (!beforeHandler()) {
-      val recoveryResponse = httpServiceUnavailable(MODEL_RECOVERY_IN_PROGRESS_MESSAGE)
+      val recoveryResponse = protocolError(
+        503,
+        "overloaded_error",
+        MODEL_RECOVERY_IN_PROGRESS_MESSAGE,
+        retryAfter = true,
+      )
       requestBodySnapshot = "[Request rejected during model OOM recovery]"
       finalizeLogEntry(
         logId,
@@ -530,7 +599,7 @@ private suspend fun withRequestLoggingBody(
     responseBodySnapshot = t.message
     val errorMsg = if (t is OutOfMemoryError) "out_of_memory" else "internal_error"
     val suggestion = if (t is OutOfMemoryError) "Try a smaller model or reduce max_tokens" else null
-    httpInternalError(errorMsg, suggestion)
+    protocolError(500, "api_error", errorMsg, suggestion = suggestion)
   }
 
   finalizeLogEntry(logId, startMs, response, requestBodySnapshot, responseBodySnapshot, defaultModel?.name)
@@ -573,11 +642,13 @@ fun finalizeLogEntry(
     val actualTokens = finalResponseBody?.let { body ->
       InferenceRunner.extractActualTokenCounts(body)
     }
-    val perReqTtfb = if (!isStreaming) ServerMetrics.lastTtfbMs.value else it.ttfbMs
-    val perReqDecode = if (!isStreaming) ServerMetrics.lastDecodeSpeed.value else it.decodeSpeed
-    val perReqPrefill = if (!isStreaming) ServerMetrics.lastPrefillSpeed.value else it.prefillSpeed
-    val perReqItl = if (!isStreaming) ServerMetrics.lastItlMs.value else it.itlMs
-    val isThinking = ServerMetrics.thinkingEnabled.value && it.path in INFERENCE_PATHS
+    val normalizedPath = it.path.substringBefore('?')
+    val attachInferenceMetrics = !isStreaming && statusCode in 200..299 && normalizedPath in INFERENCE_EXECUTION_PATHS
+    val perReqTtfb = if (attachInferenceMetrics) ServerMetrics.lastTtfbMs.value else it.ttfbMs
+    val perReqDecode = if (attachInferenceMetrics) ServerMetrics.lastDecodeSpeed.value else it.decodeSpeed
+    val perReqPrefill = if (attachInferenceMetrics) ServerMetrics.lastPrefillSpeed.value else it.prefillSpeed
+    val perReqItl = if (attachInferenceMetrics) ServerMetrics.lastItlMs.value else it.itlMs
+    val isThinking = ServerMetrics.thinkingEnabled.value && normalizedPath in INFERENCE_PATHS
     it.copy(
       requestBody = requestBodySnapshot ?: it.requestBody,
       responseBody = finalResponseBody,

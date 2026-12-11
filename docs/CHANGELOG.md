@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to OlliteRT are documented in [GitHub Releases](https://github.com/NightMean/ollitert/releases).
+All notable changes to OlliteRT are documented in [GitHub Releases](https://github.com/78tacos/OlliteRT/releases).
 
 > [!TIP]
 > Each release includes a signed arm64-v8a APK download and a full summary of changes.

@@ -145,6 +145,7 @@ class ModelCatalogMerger internal constructor(
         }
 
         for (model in decoded.models) {
+          if (!RepositoryManager.isValidAllowedModel(model)) continue
           if (model.modelId !in seenModelIds) {
             seenModelIds.add(model.modelId)
             allModels.add(model)

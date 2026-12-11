@@ -42,6 +42,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.http.HttpRequestLifecycle
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.uri
 import io.ktor.server.routing.routing
@@ -96,10 +97,17 @@ class KtorServer(
         modelNameProvider = { defaultModel?.name ?: keepAliveUnloadedModelName },
       )
       configureCors(serviceContext)
+      install(RequestBodyLimit) { bodyLimit { MAX_FILE_SIZE_BYTES } }
       install(ContentNegotiation) { json(json) }
       install(StatusPages) {
         exception<PayloadTooLargeException> { call, _ ->
-          call.respondHttpResponse(httpPayloadTooLarge("Request body exceeds the 50MB limit"))
+          val message = "Request body exceeds the ${MAX_FILE_SIZE_BYTES / 1_000_000}MB limit"
+          val response = if (RouteResolver.isAnthropicApiPath(call.request.uri)) {
+            httpAnthropicError(413, "request_too_large", message)
+          } else {
+            httpPayloadTooLarge(message)
+          }
+          call.respondHttpResponse(response)
         }
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
           withGetLogging(call) { httpMethodNotAllowed() }

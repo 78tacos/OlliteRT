@@ -136,7 +136,7 @@ class RepositoryManager @Inject constructor(
       val repoIcon = truncateMetadata(allowlist.sourceIconUrl, MAX_REPO_ICON_URL_LENGTH)
 
       val validModels = filtered.models
-        .filter { isValidDownloadFileName(it.modelFile) && modelFilter(it) }
+        .filter { isValidAllowedModel(it) && modelFilter(it) }
         .take(MAX_MODELS_PER_REPO)
 
       repositories.add(
@@ -298,8 +298,25 @@ class RepositoryManager @Inject constructor(
     }
 
     fun isValidDownloadFileName(filename: String): Boolean =
-      filename.isNotEmpty() && !filename.contains('/') && !filename.contains('\\')
-        && filename != "." && filename != ".."
+      filename.isNotEmpty() && !filename.contains('/') && !filename.contains('\\') &&
+        !filename.contains('\u0000') && filename != "." && filename != ".."
+
+    fun isValidCommitHash(commitHash: String): Boolean =
+      commitHash.isEmpty() || isValidDownloadFileName(commitHash)
+
+    fun isValidAllowedModel(model: AllowedModel): Boolean {
+      if (!isValidDownloadFileName(model.modelFile) || !isValidCommitHash(model.commitHash)) return false
+      if (model.socToModelFiles?.values?.any { socFile ->
+          (socFile.modelFile != null && !isValidDownloadFileName(socFile.modelFile)) ||
+            (socFile.commitHash != null && !isValidCommitHash(socFile.commitHash))
+        } == true
+      ) return false
+      if (model.updatableModelFiles?.any { previous ->
+          !isValidDownloadFileName(previous.fileName) || !isValidCommitHash(previous.commitHash)
+        } == true
+      ) return false
+      return true
+    }
 
     fun truncateMetadata(value: String, maxLength: Int): String = value.take(maxLength)
   }

@@ -76,6 +76,7 @@ internal object SettingsChangeLogFormatter {
       val display = if (value == 1L) singular else unit
       return "$value $display"
     }
+    @Suppress("UNCHECKED_CAST")
     val e = entry as SettingEntry<Long>
     return "$label: ${fmt(e.saved)} → ${fmt(e.current)}"
   }

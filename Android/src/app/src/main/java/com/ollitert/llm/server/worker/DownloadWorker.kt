@@ -117,7 +117,80 @@ private class HttpErrorException(
 ) : IOException("HTTP error code: $statusCode")
 
 private const val FOREGROUND_NOTIFICATION_CHANNEL_ID = "model_download_channel_foreground"
+private const val MAX_ZIP_ENTRIES = 10_000
+private const val MIN_EXTRACTED_ARCHIVE_BUDGET_BYTES = 64L * 1024 * 1024
+private const val MAX_EXTRACTED_ARCHIVE_BUDGET_BYTES = 32L * 1024 * 1024 * 1024
+private const val MAX_ZIP_EXPANSION_RATIO = 20L
 private var channelCreated = false
+
+internal fun resolveContainedFile(root: File, vararg segments: String): File {
+  val canonicalRoot = root.canonicalFile.toPath()
+  var current = root
+  for (segment in segments) {
+    if (segment.isEmpty()) continue
+    if (segment.contains('/') || segment.contains('\\') || segment.contains('\u0000') || segment == "." || segment == "..") {
+      throw SecurityException("Invalid path segment in model download")
+    }
+    current = File(current, segment)
+  }
+  val canonicalTarget = current.canonicalFile.toPath()
+  if (canonicalTarget == canonicalRoot || !canonicalTarget.startsWith(canonicalRoot)) {
+    throw SecurityException("Download target escapes app storage directory")
+  }
+  return current
+}
+
+internal fun maxExtractedBytesForArchive(archiveSizeBytes: Long): Long {
+  val scaled = if (archiveSizeBytes > Long.MAX_VALUE / MAX_ZIP_EXPANSION_RATIO) {
+    MAX_EXTRACTED_ARCHIVE_BUDGET_BYTES
+  } else {
+    archiveSizeBytes * MAX_ZIP_EXPANSION_RATIO
+  }
+  return scaled.coerceIn(MIN_EXTRACTED_ARCHIVE_BUDGET_BYTES, MAX_EXTRACTED_ARCHIVE_BUDGET_BYTES)
+}
+
+internal fun extractZipArchiveBounded(
+  archive: File,
+  staging: File,
+  maxTotalBytes: Long,
+  maxEntries: Int,
+  checkActive: () -> Unit = {},
+) {
+  val parent = staging.canonicalPath + File.separator
+  val buffer = ByteArray(DOWNLOAD_UNZIP_BUFFER_SIZE)
+  var entryCount = 0
+  var totalExtractedBytes = 0L
+  ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
+    var entry: ZipEntry? = input.nextEntry
+    while (entry != null) {
+      checkActive()
+      if (++entryCount > maxEntries) {
+        throw SecurityException("Zip archive exceeds maximum entry count ($maxEntries)")
+      }
+      val target = File(staging, entry.name).canonicalFile
+      if (!target.path.startsWith(parent)) throw SecurityException("Zip entry outside target directory")
+      if (entry.isDirectory) {
+        target.mkdirs()
+      } else {
+        target.parentFile?.mkdirs()
+        FileOutputStream(target).use { output ->
+          while (true) {
+            checkActive()
+            val read = input.read(buffer)
+            if (read == -1) break
+            totalExtractedBytes += read
+            if (totalExtractedBytes > maxTotalBytes) {
+              throw SecurityException("Zip archive exceeds maximum extracted size ($maxTotalBytes bytes)")
+            }
+            output.write(buffer, 0, read)
+          }
+        }
+      }
+      input.closeEntry()
+      entry = input.nextEntry
+    }
+  }
+}
 
 internal fun mayBeDiskWriteFailure(error: IOException): Boolean =
   error !is DownloadFinalizationException && error !is InvalidArtifactException &&
@@ -185,9 +258,9 @@ class DownloadWorker @AssistedInject internal constructor(
     val stageUpdate = inputData.getBoolean(KEY_MODEL_STAGE_UPDATE, false)
     val updateInPlace = inputData.getBoolean(KEY_MODEL_UPDATE_IN_PLACE, false)
     val unzippedDir = inputData.getString(KEY_MODEL_UNZIPPED_DIR)
-    val extraDataFileUrls = inputData.getString(KEY_MODEL_EXTRA_DATA_URLS)?.split(",") ?: listOf()
+    val extraDataFileUrls = inputData.getString(KEY_MODEL_EXTRA_DATA_URLS)?.split(",")?.filter { it.isNotBlank() } ?: listOf()
     val extraDataFileNames =
-      inputData.getString(KEY_MODEL_EXTRA_DATA_DOWNLOAD_FILE_NAMES)?.split(",") ?: listOf()
+      inputData.getString(KEY_MODEL_EXTRA_DATA_DOWNLOAD_FILE_NAMES)?.split(",")?.filter { it.isNotBlank() } ?: listOf()
     val totalBytes = inputData.getLong(KEY_MODEL_TOTAL_BYTES, 0L)
     // Older persisted WorkManager requests have no per-file sizes.
     val fileBytes = inputData.getLong(
@@ -198,7 +271,7 @@ class DownloadWorker @AssistedInject internal constructor(
     val hfAccess = huggingFaceDownloadAccess(inputData)
 
     return withContext(Dispatchers.IO) {
-      if (fileUrl == null || fileName == null) {
+      if (fileUrl == null || fileName == null || extraDataFileUrls.size != extraDataFileNames.size) {
         DownloadOutcome.Failed()
       } else if (externalFilesDir == null) {
         DownloadOutcome.Failed(workDataOf("error" to "External storage unavailable"))
@@ -238,14 +311,15 @@ class DownloadWorker @AssistedInject internal constructor(
           }
           Log.d(TAG, "Starting download of ${allFiles.size} file(s)")
 
-          val modelDirectory = File(externalFilesDir, modelDir)
+          val modelDirectory = resolveContainedFile(externalFilesDir, modelDir)
+          val versionedDir = if (version.isNotEmpty()) resolveContainedFile(modelDirectory, version) else modelDirectory
           val update = if (stageUpdate) ModelUpdateFiles(modelDirectory, version, updateInPlace) else null
           val extractedDirectory = unzippedDir?.takeIf { isZip && it.isNotEmpty() }
           if (update?.isPublished(fileName, extractedDirectory, extraDataFileNames) == true) {
             DefaultModelGuard.finishRemoval(modelName, true)
             return@withContext DownloadOutcome.Completed
           }
-          val outputDir = update?.stagingDirectory ?: File(modelDirectory, version)
+          val outputDir = update?.stagingDirectory ?: versionedDir
           if (!outputDir.isDirectory && !outputDir.mkdirs()) throw IOException("Could not create download directory")
 
           // Sequential download -- parallel would speed up multi-file models but complicates progress tracking
@@ -253,7 +327,7 @@ class DownloadWorker @AssistedInject internal constructor(
           val bytesReadSizeBuffer: MutableList<Long> = mutableListOf()
           val bytesReadLatencyBuffer: MutableList<Long> = mutableListOf()
           for (file in allFiles) {
-            val originalFile = File(outputDir, file.fileName)
+            val originalFile = resolveContainedFile(outputDir, file.fileName)
             if (update != null && originalFile.isFile && validateDownloadedArtifact(originalFile, file.expectedBytes) == null) {
               downloadedBytes += originalFile.length()
               continue
@@ -261,7 +335,7 @@ class DownloadWorker @AssistedInject internal constructor(
             val url = URL(file.url)
 
             // Read the tmp file and see if it is partially downloaded.
-            val outputTmpFile = File(outputDir, "${file.fileName}.$TMP_FILE_EXT")
+            val outputTmpFile = resolveContainedFile(outputDir, "${file.fileName}.$TMP_FILE_EXT")
             createdTmpFiles.add(outputTmpFile)
             val outputFileBytes = outputTmpFile.length()
 
@@ -275,7 +349,7 @@ class DownloadWorker @AssistedInject internal constructor(
               isHuggingFaceUrl(file.url) -> openHuggingFaceDownloadConnection(url, outputFileBytes, hfAccess, getToken = {
                 configuredHfTokenOrNull(ServerPrefs.getHfToken(applicationContext))
               })
-              else -> (url.openConnection() as HttpURLConnection).apply { configureDownloadRequest(outputFileBytes) }
+              else -> openCustomDownloadConnection(url, outputFileBytes)
             }
             try {
               Log.d(TAG, "response code: ${connection.responseCode}")
@@ -398,7 +472,10 @@ class DownloadWorker @AssistedInject internal constructor(
           }
           if (extractedDirectory != null) {
             setProgress(Data.Builder().putBoolean(KEY_MODEL_START_UNZIPPING, true).build())
-            extractDownloadedModel(File(outputDir, fileName), File(outputDir, extractedDirectory))
+            extractDownloadedModel(
+              resolveContainedFile(outputDir, fileName),
+              resolveContainedFile(outputDir, extractedDirectory),
+            )
           }
           currentCoroutineContext().ensureActive()
           update?.publish(extractedDirectory ?: fileName, extraDataFileNames)
@@ -511,23 +588,15 @@ class DownloadWorker @AssistedInject internal constructor(
     if (staging.exists()) staging.deleteRecursively()
     if (!staging.mkdirs()) throw IOException("Could not create archive extraction directory")
     try {
-      val parent = staging.canonicalPath + File.separator
-      ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
-        var entry: ZipEntry? = input.nextEntry
-        while (entry != null) {
-          currentCoroutineContext().ensureActive()
-          val target = File(staging, entry.name).canonicalFile
-          if (!target.path.startsWith(parent)) throw SecurityException("Zip entry outside target directory")
-          if (entry.isDirectory) {
-            target.mkdirs()
-          } else {
-            target.parentFile?.mkdirs()
-            FileOutputStream(target).use { output -> input.copyTo(output, DOWNLOAD_UNZIP_BUFFER_SIZE) }
-          }
-          input.closeEntry()
-          entry = input.nextEntry
-        }
-      }
+      val maxExtractedBytes = maxExtractedBytesForArchive(archive.length())
+      val coroutineCtx = currentCoroutineContext()
+      extractZipArchiveBounded(
+        archive = archive,
+        staging = staging,
+        maxTotalBytes = maxExtractedBytes,
+        maxEntries = MAX_ZIP_ENTRIES,
+        checkActive = { coroutineCtx.ensureActive() },
+      )
       currentCoroutineContext().ensureActive()
       finalizeDownloadedDirectory(staging, destination)
     } finally {

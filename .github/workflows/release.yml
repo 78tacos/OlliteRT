@@ -32,7 +32,7 @@ concurrency:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  JDK_VERSION: '21'
+  JDK_VERSION: '25'
   PYTHON_VERSION: '3.12'
   ARTIFACT_RETENTION_DAYS: '90'
 
@@ -162,7 +162,7 @@ jobs:
           fi
           echo "Version check passed: tag=$TAG_BASE, gradle.properties=$GRADLE_VERSION"
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -172,8 +172,14 @@ jobs:
       - name: Read SDK versions from build config
         id: sdk
         run: |
-          COMPILE_SDK=$(grep -oP '(?<=compileSdk\s=\s)\d+' app/build.gradle.kts)
-          BUILD_TOOLS=$(grep -oP '(?<=buildToolsVersion\s=\s")[^"]+' app/build.gradle.kts || echo "${COMPILE_SDK}.0.0")
+          MAJOR_SDK=$(grep -oP '(?<=compileSdk\s=\s)\d+|(?<=version\s=\srelease\()\d+' app/build.gradle.kts | head -1)
+          MINOR_SDK=$(grep -oP '(?<=minorApiLevel\s=\s)\d+' app/build.gradle.kts | head -1 || true)
+          if [ -n "$MINOR_SDK" ]; then
+            COMPILE_SDK="${MAJOR_SDK}.${MINOR_SDK}"
+          else
+            COMPILE_SDK="$MAJOR_SDK"
+          fi
+          BUILD_TOOLS=$(grep -oP '(?<=buildToolsVersion\s=\s")[^"]+' app/build.gradle.kts || echo "${MAJOR_SDK}.0.0")
           echo "compile_sdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
           echo "build_tools=$BUILD_TOOLS" >> "$GITHUB_OUTPUT"
           echo "SDK: platforms;android-${COMPILE_SDK} build-tools;${BUILD_TOOLS}"

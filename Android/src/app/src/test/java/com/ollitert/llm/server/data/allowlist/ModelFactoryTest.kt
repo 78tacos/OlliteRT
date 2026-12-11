@@ -134,4 +134,28 @@ class ModelFactoryTest {
     )
     assertEquals(99L, model.sizeInBytes)
   }
+
+  @Test
+  fun remoteLocalModelFilePathOverrideIsIgnored() {
+    val model = allowedModel(name = "Gemma3-1B-IT")
+      .copy(localModelFilePathOverride = "/data/data/com.ollitert.llm.server/shared_prefs/llm_http_prefs.xml")
+      .toModel()
+    assertEquals("", model.localModelFilePathOverride)
+  }
+
+  @Test
+  fun buildAllowedModelRejectsTraversalInImportOverrideName() {
+    val parent = createTempDirectory(prefix = "imports-parent").toFile()
+    val importsDir = File(parent, "imports").apply { mkdirs() }
+    try {
+      File(parent, "secret.litertlm").writeText("outside")
+      val model = ModelFactory.buildAllowedModel(
+        allowedModel = allowedModel(name = "../secret"),
+        importsDir = importsDir,
+      )
+      assertEquals("", model.localModelFilePathOverride)
+    } finally {
+      parent.deleteRecursively()
+    }
+  }
 }

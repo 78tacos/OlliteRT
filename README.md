@@ -5,20 +5,19 @@
 
   [**Quick Start**](#quick-start) | [**Screenshots**](#screenshots) | 
   [**Features**](#features) | [**Models**](#available-models) | [**Integrations**](#integrations) | [**API**](#api-endpoints) | [**FAQ**](#faq--troubleshooting) | 
-  [**Report a bug**](https://github.com/NightMean/ollitert/issues/new?template=01_bug_report.yml) 
+  [**Report a bug**](https://github.com/78tacos/OlliteRT/issues/new?template=01_bug_report.yml) 
 
   <p><strong>Turn your Android phone into an OpenAI-compatible API LLM server — fully local, private, and open source</strong></p>
 
   <div>
-    <a href="https://github.com/NightMean/ollitert/releases/latest"><img src="https://img.shields.io/github/v/release/NightMean/ollitert?include_prereleases&style=flat" alt="GitHub Release" /></a>
-    <a href="https://github.com/NightMean/ollitert/releases"><img src="https://img.shields.io/github/downloads/NightMean/ollitert/total?style=flat" alt="Downloads" /></a>
-    <a href="https://www.buymeacoffee.com/nightmean"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee" /></a>
+    <a href="https://github.com/78tacos/OlliteRT/releases"><img src="https://img.shields.io/github/v/release/78tacos/OlliteRT?include_prereleases&style=flat" alt="GitHub Release" /></a>
+    <a href="https://github.com/78tacos/OlliteRT/releases"><img src="https://img.shields.io/github/downloads/78tacos/OlliteRT/total?style=flat" alt="Downloads" /></a>
     <br />
     <img src="https://img.shields.io/badge/OpenAI_Compatible-412991?logo=openai&logoColor=white" alt="OpenAI Compatible" />
     <img src="https://img.shields.io/badge/Anthropic_Compatible-D97757?logo=anthropic&logoColor=white" alt="Anthropic Compatible" />
     <br />  
     <img src="https://img.shields.io/badge/Android_12+-34A853?logo=android&logoColor=white" alt="Android 12+" />
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/NightMean/ollitert?style=flat" alt="License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/78tacos/OlliteRT?style=flat" alt="License" /></a>
   </div>
 
 </div>
@@ -59,13 +58,17 @@
 ## Quick Start
 
 1. **Download & install** the APK
-   <br><a href="https://github.com/NightMean/ollitert/releases/latest"><img src="assets/Github/Download_Get_it_on_Github.png" alt="Get it on GitHub" height="45" /></a>
+   <br><a href="https://github.com/78tacos/OlliteRT/releases"><img src="assets/Github/Download_Get_it_on_Github.png" alt="Get it on GitHub" height="45" /></a>
 2. **Download a model** — **Gemma 4 E2B** is recommended for most devices (2.4 GB, runs on 8 GB RAM)
 3. **Start the server** — Tap the Start Server button on the downloaded model card
 4. **Configure your client** — Use the endpoint shown on the Status screen (e.g. `http://PHONE_IP:8000/v1`) with any OpenAI-compatible client — Open WebUI, OpenClaw, Home Assistant, Python, etc. See **[Client Setup](docs/CLIENT_SETUP.md)** for detailed guides.
 
 > [!IMPORTANT]
-> Requires: Android 12+ · **arm64-v8a** device · 6 GB RAM minimum · 8 GB+ recommended for multimodal models (see [model table](#available-models))
+> Requires: Android 12+ · **arm64-v8a** device · 6 GB RAM minimum · 8 GB+ recommended for multimodal models (see [model table](#available-models)).
+> If you previously installed an APK from upstream `NightMean/OlliteRT`, uninstall it before installing a build signed by this fork (the `stable` / `beta` / `dev` flavors remain installable side-by-side with each other).
+
+> [!NOTE]
+> This is an actively maintained fork of [NightMean/OlliteRT](https://github.com/NightMean/OlliteRT) bundling **LiteRT-LM 0.20.1**, updated Android/Ktor/Compose dependencies, Anthropic API error/CORS fixes, bounded chunked request support, and allowlist/download security hardening.
 
 ## Available Models
 
@@ -144,8 +147,8 @@ Full API docs and examples: **[docs/api/API.md](docs/api/API.md)**
 
 ## Contributing
 
-- Found a bug? [Report it here](https://github.com/NightMean/ollitert/issues/new?template=01_bug_report.yml)
-- Want to request a feature? [Open an issue](https://github.com/NightMean/ollitert/issues/new)
+- Found a bug? [Report it here](https://github.com/78tacos/OlliteRT/issues/new?template=01_bug_report.yml)
+- Want to request a feature? [Open an issue](https://github.com/78tacos/OlliteRT/issues/new)
 
 ## Building from Source
 
@@ -160,19 +163,10 @@ Product flavors — all installable side-by-side:
 | `beta` | <img src="assets/Icons/OlliteRT_Logo_Icon_Beta.png" width="28" /> | Beta testing |
 | `dev` | <img src="assets/Icons/OlliteRT_Logo_Icon_Dev.png" width="28" /> | Local development |
 
-## Support the Project
-
-What happens on your phone stays on your phone. If that matters to you, consider supporting OlliteRT.
-
-<p align="center">
-  <a href="https://github.com/sponsors/NightMean"><img src="https://img.shields.io/badge/Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" /></a>&nbsp;
-  <a href="https://www.buymeacoffee.com/nightmean"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" /></a>&nbsp;
-  <a href="https://ko-fi.com/nightmean"><img src="https://img.shields.io/badge/Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" /></a>
-</p>
-
 ## Credits
 
-- **[Google AI Edge Gallery](https://github.com/google-ai-edge/gallery)** — Original project this was built upon
+- **[NightMean/OlliteRT](https://github.com/NightMean/OlliteRT)** — Original OlliteRT project this fork is based on
+- **[Google AI Edge Gallery](https://github.com/google-ai-edge/gallery)** — Original upstream project OlliteRT was built upon
 - **[LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM)** — Google's on-device AI runtime
 - **[Ktor](https://ktor.io/)** — Coroutine-based HTTP server framework
 
