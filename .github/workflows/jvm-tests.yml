@@ -44,7 +44,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           sdkmanager --licenses < /dev/null > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew

@@ -53,7 +53,11 @@ val resolvedVersionCode: Int = run {
 
 android {
   namespace = "com.ollitert.llm.server"
-  compileSdk = 36
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 2
+    }
+  }
 
   defaultConfig {
     applicationId = "com.ollitert.llm.server"
@@ -253,14 +257,14 @@ dependencies {
 // Sync master allowlist → bundled asset so the app always ships with the latest models.
 // The master file lives at /model_allowlists/v1/model_allowlist.json (repo root);
 // this task copies it into the assets directory before the APK is assembled.
-val syncAllowlist by tasks.registering(Copy::class) {
+val syncAllowlist = tasks.register<Copy>("syncAllowlist") {
   from(rootProject.file("../../model_allowlists/v1/model_allowlist.json"))
   into(layout.projectDirectory.dir("src/main/assets"))
 }
 tasks.named("preBuild") { dependsOn(syncAllowlist) }
 
 protobuf {
-  protoc { artifact = "com.google.protobuf:protoc:4.34.1" }
+  protoc { artifact = "com.google.protobuf:protoc:${libs.versions.protobufJavaLite.get()}" }
   generateProtoTasks {
     all().forEach { task ->
       task.builtins {
