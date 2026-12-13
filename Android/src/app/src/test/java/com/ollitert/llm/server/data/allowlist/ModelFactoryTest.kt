@@ -158,4 +158,19 @@ class ModelFactoryTest {
       parent.deleteRecursively()
     }
   }
+
+  @Test
+  fun buildAllowedModelFallsBackToBaseWhenImportNameHasNulByte() {
+    val importsDir = createTempDirectory(prefix = "imports-nul").toFile()
+    try {
+      val model = ModelFactory.buildAllowedModel(
+        allowedModel = allowedModel(name = "bad\u0000name").copy(modelFile = "model.litertlm"),
+        importsDir = importsDir,
+      )
+      assertEquals("bad\u0000name", model.name)
+      assertEquals("", model.localModelFilePathOverride)
+    } finally {
+      importsDir.deleteRecursively()
+    }
+  }
 }

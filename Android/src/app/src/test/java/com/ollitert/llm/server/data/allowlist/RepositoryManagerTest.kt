@@ -191,6 +191,8 @@ class RepositoryManagerTest {
     )
     assertTrue(RepositoryManager.isValidAllowedModel(valid))
 
+    assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(name = "")))
+    assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(name = "bad\u0000name")))
     assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(commitHash = "../../evil")))
     assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(commitHash = "a/b")))
     assertFalse(RepositoryManager.isValidAllowedModel(valid.copy(modelFile = "bad\u0000.litertlm")))

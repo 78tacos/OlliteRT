@@ -170,6 +170,14 @@ internal fun extractZipArchiveBounded(
       val target = File(staging, entry.name).canonicalFile
       if (!target.path.startsWith(parent)) throw SecurityException("Zip entry outside target directory")
       if (entry.isDirectory) {
+        while (true) {
+          checkActive()
+          val read = input.read(buffer, 0, 1)
+          if (read == -1) break
+          if (read > 0) {
+            throw SecurityException("Zip directory entry contains unexpected data")
+          }
+        }
         target.mkdirs()
       } else {
         target.parentFile?.mkdirs()

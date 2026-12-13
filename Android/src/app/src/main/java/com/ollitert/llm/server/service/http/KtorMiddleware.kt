@@ -49,6 +49,7 @@ import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.install
 import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.request.contentCharset
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.uri
 import io.ktor.server.response.respondBytes
@@ -87,7 +88,12 @@ private suspend fun readRequestTextBounded(call: ApplicationCall, maxBytes: Long
     }
     output.write(buffer, 0, read)
   }
-  return output.toString(Charsets.UTF_8.name())
+  val charset = try {
+    call.request.contentCharset()
+  } catch (_: Exception) {
+    null
+  } ?: Charsets.UTF_8
+  return output.toString(charset.name())
 }
 
 /**

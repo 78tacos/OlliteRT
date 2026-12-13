@@ -149,6 +149,26 @@ class DownloadSecurityTest {
     assertThrows(SecurityException::class.java) {
       extractZipArchiveBounded(slipZip, slipOut, maxTotalBytes = 1024L, maxEntries = 10)
     }
+
+    val dirZip = temp.newFile("dir_valid.zip")
+    ZipOutputStream(FileOutputStream(dirZip)).use { zos ->
+      zos.putNextEntry(ZipEntry("empty_dir/"))
+      zos.closeEntry()
+    }
+    val dirOut = temp.newFolder("dir_valid_out")
+    extractZipArchiveBounded(dirZip, dirOut, maxTotalBytes = 1024L, maxEntries = 10)
+    assertTrue(File(dirOut, "empty_dir").isDirectory)
+
+    val dirBombZip = temp.newFile("dir_bomb.zip")
+    ZipOutputStream(FileOutputStream(dirBombZip)).use { zos ->
+      zos.putNextEntry(ZipEntry("payload/"))
+      zos.write(ByteArray(4096))
+      zos.closeEntry()
+    }
+    val dirBombOut = temp.newFolder("dir_bomb_out")
+    assertThrows(SecurityException::class.java) {
+      extractZipArchiveBounded(dirBombZip, dirBombOut, maxTotalBytes = 1024L, maxEntries = 10)
+    }
   }
 
   private fun mockResponse(status: Int): HttpURLConnection = mockk(relaxed = true) {

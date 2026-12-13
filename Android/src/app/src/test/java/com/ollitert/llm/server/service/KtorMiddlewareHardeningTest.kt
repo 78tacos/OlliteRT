@@ -124,7 +124,7 @@ class KtorMiddlewareHardeningTest {
             admitModelRequest = false,
             anthropicRequest = true,
           ) { body, _, _, _, _, _ ->
-            httpOkJson("""{"echo_len":${body.length}}""")
+            httpOkJson("""{"echo_len":${body.length},"echo":$body}""")
           }
         }
       }
@@ -157,6 +157,18 @@ class KtorMiddlewareHardeningTest {
       val chunkedBody = conn.inputStream.bufferedReader().use { it.readText() }
       assertTrue(chunkedBody.contains("\"echo_len\":${payload.length}"))
       conn.disconnect()
+
+      // 2b. Declared non-UTF-8 request charset is preserved
+      val latinConn = URL("http://127.0.0.1:$port/v1/messages").openConnection() as HttpURLConnection
+      latinConn.requestMethod = "POST"
+      latinConn.doOutput = true
+      latinConn.setRequestProperty("Content-Type", "application/json; charset=ISO-8859-1")
+      val latinPayload = """{"word":"café"}"""
+      latinConn.outputStream.use { it.write(latinPayload.toByteArray(Charsets.ISO_8859_1)) }
+      assertEquals(200, latinConn.responseCode)
+      val latinBody = latinConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+      assertTrue("Expected ISO-8859-1 body to preserve café, got: $latinBody", latinBody.contains("café"))
+      latinConn.disconnect()
 
       // 3. Oversized Content-Length on /v1/messages returns Anthropic error envelope
       val tooLarge = rawRequest(
