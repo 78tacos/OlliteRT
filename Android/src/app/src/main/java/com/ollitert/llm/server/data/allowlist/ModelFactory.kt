@@ -31,6 +31,8 @@ import com.ollitert.llm.server.common.SemVer
 import com.ollitert.llm.server.data.repository.PreferencesRepository
 import com.ollitert.llm.server.proto.ImportedModel
 import java.io.File
+import java.io.IOException
+import java.nio.file.InvalidPathException
 
 /**
  * Single source of truth for building [Model] instances from different data sources.
@@ -50,8 +52,13 @@ object ModelFactory {
   fun buildAllowedModel(allowedModel: AllowedModel, importsDir: File): Model {
     val base = allowedModel.toModel(appVersion = SemVer.parse(BuildConfig.VERSION_NAME))
     val imported = File(importsDir, "${allowedModel.name}.litertlm")
-    val canonicalRoot = importsDir.canonicalFile.toPath()
-    val canonicalTarget = imported.canonicalFile.toPath()
+    val (canonicalRoot, canonicalTarget) = try {
+      importsDir.canonicalFile.toPath() to imported.canonicalFile.toPath()
+    } catch (_: IOException) {
+      return base
+    } catch (_: InvalidPathException) {
+      return base
+    }
     if (canonicalTarget == canonicalRoot || !canonicalTarget.startsWith(canonicalRoot)) {
       return base
     }

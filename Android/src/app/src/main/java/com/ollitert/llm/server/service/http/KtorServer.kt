@@ -107,7 +107,7 @@ class KtorServer(
           } else {
             httpPayloadTooLarge(message)
           }
-          call.respondHttpResponse(response)
+          withGetLogging(call) { response }
         }
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
           withGetLogging(call) { httpMethodNotAllowed() }

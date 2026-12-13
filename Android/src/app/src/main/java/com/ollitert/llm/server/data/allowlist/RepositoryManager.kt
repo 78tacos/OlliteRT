@@ -305,6 +305,7 @@ class RepositoryManager @Inject constructor(
       commitHash.isEmpty() || isValidDownloadFileName(commitHash)
 
     fun isValidAllowedModel(model: AllowedModel): Boolean {
+      if (model.name.isEmpty() || model.name.contains('\u0000')) return false
       if (!isValidDownloadFileName(model.modelFile) || !isValidCommitHash(model.commitHash)) return false
       if (model.socToModelFiles?.values?.any { socFile ->
           (socFile.modelFile != null && !isValidDownloadFileName(socFile.modelFile)) ||
